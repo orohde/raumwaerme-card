@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raumkarte – Vorschau</title>
+<style>
+  :root {
+    --primary-text-color: #e1e1e1;
+    --secondary-text-color: #9b9b9b;
+    --card-background-color: #1c1c1c;
+    --secondary-background-color: #282828;
+    --divider-color: rgba(255, 255, 255, 0.14);
+    --primary-color: #03a9f4;
+    --warning-color: #ffa600;
+  }
+  body { margin: 0; padding: 24px; background: #111; color: var(--primary-text-color); font-family: -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 1.15rem; font-weight: 500; margin: 0 0 4px; }
+  p.note { color: var(--secondary-text-color); margin: 0 0 18px; font-size: 0.9rem; max-width: 60em; }
+  #log { color: var(--secondary-text-color); font: 12px ui-monospace, monospace; margin-top: 12px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Raumkarte – Vorschau mit erfundenem Haus</h1>
+<p class="note">Die Seite ersetzt Home Assistant nur für die Optik und das Bedienen: Räume, Thermostate und Verläufe sind ausgedacht. <code>?lang=en</code> zeigt die englische Fassung, <code>?schmal=1</code> die Handy-Breite, <code>?view=tiles|area|plan</code> wählt die Ansicht.</p>
+<div id="wrap"><raumwaerme-card id="card"></raumwaerme-card></div>
+<div id="log"></div>
+
+<script>
+  customElements.define("ha-card", class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML =
+        "<style>:host{display:block;background:var(--card-background-color);border:1px solid #2a2a2a;border-radius:12px}</style><slot></slot>";
+    }
+  });
+  const ICONS = {
+    "heating-coil": '<path d="M4 8c2-3 4 3 6 0s4 3 6 0 4 3 4 0M4 15c2-3 4 3 6 0s4 3 6 0 4 3 4 0"/>',
+    "fire": '<path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-9z"/>',
+    "power": '<path d="M12 4v8M7.500 7a7 7 0 1 0 9 0"/>',
+    "thermometer": '<path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/>',
+    "thermometer-lines": '<path d="M8 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0zM16 6h4M16 10h4M16 14h3"/>',
+    "minus": '<path d="M6 12h12"/>',
+    "plus": '<path d="M6 12h12M12 6v12"/>',
+    "close": '<path d="m6 6 12 12M18 6 6 18"/>',
+    "view-grid": '<rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/>',
+    "view-quilt": '<rect x="4" y="4" width="10" height="7"/><rect x="16" y="4" width="4" height="7"/><rect x="4" y="13" width="5" height="7"/><rect x="11" y="13" width="9" height="7"/>',
+    "floor-plan": '<path d="M4 4h16v16H4zM4 11h7M11 4v9M15 20v-6h5"/>',
+  };
+  customElements.define("ha-icon", class extends HTMLElement {
+    static get observedAttributes() { return ["icon"]; }
+    connectedCallback() { this._draw(); }
+    attributeChangedCallback() { this._draw(); }
+    _draw() {
+      const name = (this.getAttribute("icon") || "").replace("mdi:", "");
+      this.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"
+        style="width:var(--mdc-icon-size,24px);height:var(--mdc-icon-size,24px);display:block">${ICONS[name] || ICONS.thermometer}</svg>`;
+    }
+  });
+</script>
+<script src="raumwaerme-card.js"></script>
+<script>
+  const Q = new URLSearchParams(location.search);
+  const EN = Q.get("lang") === "en";
+  if (Q.get("schmal")) document.getElementById("wrap").style.maxWidth = "400px";
+  /* ?bild=1 zeigt nur die Karte, für Bildschirmfotos */
+  if (Q.get("bild")) { document.querySelector("h1").remove(); document.querySelector("p.note").remove(); document.getElementById("log").style.display = "none"; }
+
+  const entities = {}, states = {};
+  const reg = (id, area) => { entities[id] = { entity_id: id, area_id: area, labels: [] }; };
+  /* Thermostat: Ist, Soll, heizt? */
+  function thermo(key, area, cur, target, heating, extra) {
+    const id = "climate." + key;
+    reg(id, area);
+    states[id] = { entity_id: id, state: (extra && extra.state) || "auto", attributes: {
+      friendly_name: "Thermostat " + key, current_temperature: cur, temperature: target, hvac_action: heating ? "heating" : "idle",
+      min_temp: 5, max_temp: 30, target_temp_step: 0.5, hvac_modes: ["auto", "heat", "off"], ...(extra && extra.attr) } };
+  }
+  const sensor = (id, area, value, name, unit, dc) => { reg(id, area); states[id] = { entity_id: id, state: String(value), attributes: { friendly_name: name, unit_of_measurement: unit, device_class: dc } }; };
+
+  thermo("wohnen", "wohnen", 21.6, 22, false);
+  thermo("essen", "essen", 21.9, 22, true);
+  thermo("buero", "buero", 20.4, 22, true);
+  thermo("gaeste_wc", "wc", 18.1, 20, true, { attr: { current_humidity: 58 } });
+  thermo("schlafen", "schlafen", 18.4, 18, false);
+  thermo("bad", "bad", 22.9, 23, true, { attr: { current_humidity: 64 } });
+  thermo("kind", "kind", 22.4, 20.5, false);
+  thermo("gast", "gast", 17.2, 17, false, { state: "off" });
+  thermo("werkstatt", "werkstatt", 17.8, 18, false);
+  states["climate.werkstatt"].state = "unavailable";
+
+  sensor("sensor.kueche_temperatur", "kueche", 21.2, EN ? "Kitchen temperature" : "Temperatur Küche", "°C", "temperature");
+  sensor("sensor.wc_raum", "wc", 16.9, EN ? "Guest WC room sensor" : "Raumfühler Gäste-WC", "°C", "temperature");
+  sensor("sensor.wc_decke", "wc", 17.6, EN ? "Guest WC ceiling" : "Decke Gäste-WC", "°C", "temperature");
+  sensor("sensor.wohnen_feuchte", "wohnen", 41, EN ? "Living room humidity" : "Feuchte Wohnzimmer", "%", "humidity");
+  sensor("sensor.kueche_feuchte", "kueche", 47, EN ? "Kitchen humidity" : "Feuchte Küche", "%", "humidity");
+  sensor("sensor.wc_ventil_24h", null, 88, EN ? "Valve guest WC 24 h" : "Ventil Gäste-WC 24 h", "%");
+  sensor("sensor.buero_ventil_24h", null, 41, EN ? "Valve office 24 h" : "Ventil Büro 24 h", "%");
+  sensor("sensor.bad_ventil_24h", null, 67, EN ? "Valve bathroom 24 h" : "Ventil Bad 24 h", "%");
+  sensor("sensor.aussen", null, 2.4, EN ? "Outside" : "Außen", "°C", "temperature");
+  sensor("sensor.vorlauf", null, 33.5, EN ? "Flow" : "Vorlauf", "°C", "temperature");
+  states["switch.wc_ventil"] = { entity_id: "switch.wc_ventil", state: "on", attributes: { friendly_name: EN ? "Valve guest WC" : "Ventil Gäste-WC" } };
+  states["input_number.wunsch_buero"] = { entity_id: "input_number.wunsch_buero", state: "22", attributes: { friendly_name: EN ? "Wanted office" : "Wunsch Büro", min: 16, max: 24, step: 0.5, unit_of_measurement: "°C" } };
+  states["binary_sensor.wc_fenster"] = { entity_id: "binary_sensor.wc_fenster", state: "off", attributes: { friendly_name: EN ? "Window" : "Fenster" } };
+
+  const A = (id, de, en, floor) => ({ area_id: id, name: EN ? en : de, floor_id: floor });
+  const areas = {
+    wohnen: A("wohnen", "Wohnzimmer", "Living room", "eg"), essen: A("essen", "Esszimmer", "Dining room", "eg"),
+    kueche: A("kueche", "Küche", "Kitchen", "eg"), buero: A("buero", "Büro", "Office", "eg"), wc: A("wc", "Gäste-WC", "Guest WC", "eg"),
+    schlafen: A("schlafen", "Schlafzimmer", "Bedroom", "og"), bad: A("bad", "Bad", "Bathroom", "og"),
+    kind: A("kind", "Kinderzimmer", "Kid's room", "og"), gast: A("gast", "Gästezimmer", "Guest room", "og"),
+    werkstatt: A("werkstatt", "Werkstatt", "Workshop", "keller"),
+  };
+  const floors = {
+    eg: { floor_id: "eg", name: EN ? "Ground floor" : "Erdgeschoss", level: 0 },
+    og: { floor_id: "og", name: EN ? "First floor" : "Obergeschoss", level: 1 },
+    keller: { floor_id: "keller", name: EN ? "Basement" : "Keller", level: -1 },
+  };
+
+  /* erfundener Verlauf: träge Kurve um den Sollwert, Heizphasen passend dazu */
+  function fakeHistory(msg) {
+    const start = Date.parse(msg.start_time) / 1000, end = Date.parse(msg.end_time) / 1000;
+    const out = {};
+    for (const id of msg.entity_ids) {
+      const s = hass.states[id];
+      const rows = [];
+      const seed = [...id].reduce((a, c) => a + c.charCodeAt(0), 0);
+      const n = Math.round((end - start) / 600);
+      for (let i = 0; i <= n; i++) {
+        const t = start + (i / n) * (end - start);
+        const day = (t % 86400) / 86400;
+        const wave = Math.sin((day + seed / 97) * 2 * Math.PI);
+        const heatOn = Math.sin((day + seed / 97 + 0.3) * 2 * Math.PI) > 0.1;
+        if (id.startsWith("climate.")) {
+          const a = s.attributes;
+          const night = day < 0.25 || day > 0.9;
+          const target = id === "climate.schlafen" ? a.temperature : a.temperature - (night && seed % 2 ? 1 : 0);
+          rows.push({ s: s.state, lu: t, a: { current_temperature: Math.round((a.current_temperature + wave * 0.6 + (i - n) * 0.0005) * 10) / 10, temperature: target, hvac_action: heatOn ? "heating" : "idle" } });
+        } else if (id.startsWith("switch.")) {
+          if (!rows.length || (rows[rows.length - 1].s === "on") !== heatOn) rows.push({ s: heatOn ? "on" : "off", lu: t, a: {} });
+        } else if (id.startsWith("input_number.")) {
+          if (!rows.length) rows.push({ s: "21", lu: t, a: {} });
+          if (i === Math.round(n * 0.6)) rows.push({ s: s.state, lu: t, a: {} });
+        } else {
+          rows.push({ s: String(Math.round((parseFloat(s.state) + wave * 0.5) * 10) / 10), lu: t, a: {} });
+        }
+      }
+      out[id] = rows;
+    }
+    return out;
+  }
+
+  const card = document.getElementById("card");
+  const log = document.getElementById("log");
+  let hass;
+  function push() {
+    hass = { ...hass, states: { ...hass.states } };
+    card.hass = hass;
+  }
+  hass = {
+    locale: { language: EN ? "en" : "de" },
+    config: { unit_system: { temperature: "°C" } },
+    user: { is_admin: true },
+    entities, areas, floors, devices: {}, states,
+    callService(domain, service, data) {
+      log.textContent = `${domain}.${service} ${JSON.stringify(data)}\n` + log.textContent.split("\n").slice(0, 5).join("\n");
+      setTimeout(() => {
+        const s = hass.states[data.entity_id];
+        if (service === "set_value") hass.states[data.entity_id] = { ...s, state: String(data.value) };
+        if (service === "set_temperature") hass.states[data.entity_id] = { ...s, attributes: { ...s.attributes, temperature: data.temperature } };
+        push();
+      }, 400);
+      return Promise.resolve();
+    },
+    callWS(msg) {
+      log.textContent = `WS ${msg.type} ${msg.entity_ids ? msg.entity_ids.join(", ") : ""}\n` + log.textContent.split("\n").slice(0, 5).join("\n");
+      return new Promise((ok) => setTimeout(() => ok(msg.type === "history/history_during_period" ? fakeHistory(msg) : {}), 300));
+    },
+  };
+  card.addEventListener("hass-more-info", (ev) => { log.textContent = `more-info ${ev.detail.entityId}\n` + log.textContent; });
+
+  card.setConfig({
+    type: "custom:raumwaerme-card",
+    areas: ["kueche"],
+    header: ["sensor.aussen", "sensor.vorlauf"],
+    floor_order: ["eg", "og", "keller"],
+    ...(Q.get("view") ? { view: Q.get("view") } : {}),
+    outlines: [
+      { floor: "eg", name: EN ? "Hall" : "Flur", shape: [[5, 0], [8, 0], [8, 4], [5, 4]] },
+      { floor: "og", name: EN ? "Landing" : "Flur", shape: [[4, 3], [7, 3], [7, 5], [4, 5]] },
+    ],
+    rooms: {
+      wohnen: { sqm: 40, shape: [[0, 4], [8, 4], [8, 9], [0, 9]] },
+      essen: { sqm: 16, shape: [[8, 5], [12, 5], [12, 9], [8, 9]] },
+      kueche: { sqm: 12, shape: [[8, 2], [12, 2], [12, 5], [8, 5]] },
+      schlafen: { sqm: 28, shape: [[0, 5], [7, 5], [7, 9], [0, 9]] },
+      kind: { sqm: 20, shape: [[0, 0], [4, 0], [4, 5], [0, 5]] },
+      gast: { sqm: 20, shape: [[7, 5], [12, 5], [12, 9], [7, 9]] },
+      wc: { sqm: 8, shape: [[8, 0], [12, 0], [12, 2], [8, 2]], sensor: ["sensor.wc_raum", "sensor.wc_decke"], valve: "switch.wc_ventil", duty: "sensor.wc_ventil_24h", extras: ["binary_sensor.wc_fenster"] },
+      buero: { sqm: 20, shape: [[0, 0], [5, 0], [5, 4], [0, 4]], setpoint: "input_number.wunsch_buero", duty: "sensor.buero_ventil_24h" },
+      bad: { sqm: 20, shape: [[7, 0], [12, 0], [12, 5], [7, 5]], duty: "sensor.bad_ventil_24h" },
+    },
+  });
+  card.hass = hass;
+</script>
+</body>
+</html>
