@@ -67,6 +67,8 @@
   const Q = new URLSearchParams(location.search);
   const EN = Q.get("lang") === "en";
   if (Q.get("schmal")) document.getElementById("wrap").style.maxWidth = "400px";
+  /* ?raum=bad öffnet diesen Raum, für Bildschirmfotos */
+  if (Q.get("raum")) try { localStorage.setItem("raumwaerme-card-room", Q.get("raum")); } catch (e) { /* ohne Speicher */ }
   /* ?bild=1 zeigt nur die Karte, für Bildschirmfotos */
   if (Q.get("bild")) { document.querySelector("h1").remove(); document.querySelector("p.note").remove(); document.getElementById("log").style.display = "none"; }
 
