@@ -13,7 +13,7 @@
  * License: MIT
  */
 
-const VERSION = "2026.12.09";
+const VERSION = "2026.12.10";
 
 const DEFAULTS = {
   title: "",
@@ -28,12 +28,19 @@ const DEFAULTS = {
   rooms: {},
   view: "",
   outlines: [],
+  outdoor: "",
+  outdoor_temperature: "",
+  humidity_low: 35,
+  humidity_high: 60,
+  humidity_advice: true,
+  wall_factor: 0.8,
 };
 
 const NONE = "__none";
 const HEAT = "#ff8a3d";
 const COLD = "#4aa3ff";
 const WARM = "#ff7043";
+const DRY = "#d9a441";
 const RANGES = [24, 72, 168];
 const BAD = ["unavailable", "unknown"];
 const OPEN_STATES = ["on", "open", "opening", "heat", "heating"];
@@ -67,10 +74,25 @@ const I18N = {
       valve: "Ventil oder Stellantrieb (an = offen)",
       duty: "Anteil „Ventil offen“ über 24 h (Sensor in %)",
       extras: "Weitere Schalter und Werte in diesem Raum",
+      outdoor: "Außenluft für die Lüftungsempfehlung: Wetter oder Feuchtefühler (leer = erstes Wetter)",
+      outdoor_temperature: "Außentemperatur, falls der Feuchtefühler keine eigene hat",
+      humidity_low: "Zu trocken unter (%)",
+      humidity_high: "Zu feucht über (%)",
+      humidity_advice: "Luftfeuchte bewerten und Empfehlungen geben",
     },
     order_head: "Reihenfolge", order_hint: "Etagen und die Räume darin mit den Pfeilen sortieren. Die Reihenfolge gilt für Kacheln und für die Ansicht nach Größe.",
     rooms_head: "Räume", rooms_hint: "Je Raum: anderer Name, Fläche, Regler für die Wunschtemperatur, zweiter Fühler, Ventil.",
     up: "Nach oben", down: "Nach unten",
+    dew: "Taupunkt", outdoor: "Außenluft", lv_ok: "gut", lv_dry: "trocken", lv_wet: "feucht", lv_mould: "zu feucht",
+    head_vent: "Lüften: {names}", head_wet: "Zu feucht: {names}", head_dry: "Zu trocken: {names}",
+    say_dry: "Die Luft ist trocken.", say_wet: "Die Luft ist feucht.",
+    say_mould: "Schimmelgefahr in kalten Ecken: an der Wand etwa {wall} % Feuchte.", say_mould_plain: "Schimmelgefahr: dauerhaft über 70 % Feuchte.",
+    vent_good: "Stoßlüften lohnt sich, Frischluft hätte hier nur {fresh} %.",
+    vent_poor: "Lüften bringt gerade wenig, Außenluft hätte hier {fresh} %. Hilft es nicht, hilft ein Luftentfeuchter.",
+    vent_plain: "Kurz und kräftig lüften, 5 bis 10 Minuten.",
+    dry_bad: "Langes Lüften trocknet weiter aus, Frischluft hätte hier nur {fresh} %. Pflanzen oder ein Luftbefeuchter helfen.",
+    dry_good: "Lüften hilft, Frischluft hätte hier {fresh} %.",
+    dry_plain: "Pflanzen oder ein Luftbefeuchter helfen.",
   },
   en: {
     count: "{on} of {all} rooms heating", none_heating: "No room is heating", coldest: "{name} {k} K below target",
@@ -99,10 +121,25 @@ const I18N = {
       valve: "Valve or actuator (on = open)",
       duty: "Share of “valve open” over 24 h (sensor in %)",
       extras: "More switches and values in this room",
+      outdoor: "Outdoor air for the airing advice: weather or humidity sensor (empty = first weather entity)",
+      outdoor_temperature: "Outdoor temperature, if the humidity sensor has none of its own",
+      humidity_low: "Too dry below (%)",
+      humidity_high: "Too humid above (%)",
+      humidity_advice: "Rate the humidity and give advice",
     },
     order_head: "Order", order_hint: "Sort floors and the rooms in them with the arrows. The order applies to the tiles and to the view by size.",
     rooms_head: "Rooms", rooms_hint: "Per room: another name, floor area, helper for the wanted temperature, second sensor, valve.",
     up: "Move up", down: "Move down",
+    dew: "Dew point", outdoor: "Outdoor air", lv_ok: "good", lv_dry: "dry", lv_wet: "humid", lv_mould: "too humid",
+    head_vent: "Air out: {names}", head_wet: "Too humid: {names}", head_dry: "Too dry: {names}",
+    say_dry: "The air is dry.", say_wet: "The air is humid.",
+    say_mould: "Mould risk in cold corners: about {wall} % humidity at the wall.", say_mould_plain: "Mould risk: above 70 % humidity for a while.",
+    vent_good: "Airing out pays off, fresh air would be only {fresh} % in here.",
+    vent_poor: "Airing out does little right now, outdoor air would be {fresh} % in here. If that does not help, a dehumidifier will.",
+    vent_plain: "Open the windows wide for 5 to 10 minutes.",
+    dry_bad: "Long airing dries the room further, fresh air would be only {fresh} % in here. Plants or a humidifier help.",
+    dry_good: "Airing out helps, fresh air would be {fresh} % in here.",
+    dry_plain: "Plants or a humidifier help.",
   },
 };
 
@@ -118,6 +155,13 @@ const num = (v) => {
   const n = typeof v === "number" ? v : parseFloat(v);
   return Number.isFinite(n) ? n : null;
 };
+/* Luftfeuchte nach Magnus: Sättigungsdruck in hPa, absolute Feuchte in g/m³, Taupunkt in °C */
+const satP = (tc) => 6.112 * Math.exp((17.62 * tc) / (243.12 + tc));
+const absHum = (tc, rh) => (216.7 * (rh / 100) * satP(tc)) / (273.15 + tc);
+const rhAt = (ah, tc) => Math.min(100, ((ah * (273.15 + tc)) / (216.7 * satP(tc))) * 100);
+const dewPoint = (tc, rh) => { const g = Math.log(Math.max(1, rh) / 100) + (17.62 * tc) / (243.12 + tc); return (243.12 * g) / (17.62 - g); };
+const isF = (u) => /F/i.test(String(u || ""));
+const toC = (v, u) => (v == null ? null : isF(u) ? ((v - 32) * 5) / 9 : v);
 const list = (v) => (Array.isArray(v) ? v : v ? [v] : []);
 const eid = (e) => (typeof e === "string" ? e : e && e.entity);
 
@@ -196,6 +240,17 @@ function buildModel(h, c) {
     const a = areaOf(h, id);
     if (a && !humArea[a]) humArea[a] = id;
   }
+  /* Außenluft für die Lüftungsempfehlung: gewählt, sonst die erste Wetter-Entität mit Luftfeuchte */
+  let outdoor = typeof c.outdoor === "string" && c.outdoor ? c.outdoor : null;
+  if (!outdoor && c.outdoor !== false) outdoor = Object.keys(h.states).filter((id) => id.startsWith("weather.") && num(h.states[id].attributes.humidity) != null).sort()[0] || null;
+  let outdoorTemp = typeof c.outdoor_temperature === "string" && c.outdoor_temperature ? c.outdoor_temperature : null;
+  if (outdoor && !outdoor.startsWith("weather.") && !outdoorTemp) {
+    const dev = ents[outdoor] && ents[outdoor].device_id;
+    /* Geschwister am selben Gerät: gleich benannt („…humidity“ → „…temperature“) oder der einzige Temperaturfühler */
+    const temps = dev ? Object.keys(ents).sort().filter((id) => id.startsWith("sensor.") && ents[id].device_id === dev && h.states[id] && h.states[id].attributes.device_class === "temperature") : [];
+    const twin = outdoor.replace(/humidity|luftfeuchtigkeit|feuchte/i, "temperature");
+    outdoorTemp = temps.find((id) => id === twin) || (temps.length === 1 ? temps[0] : null);
+  }
   const out = [];
   for (const r of rooms) {
     const cfg = cfgRooms[r.id] || {};
@@ -230,7 +285,7 @@ function buildModel(h, c) {
   /* Räume ohne Flächenangabe zählen in der Ansicht nach Größe wie ein mittlerer Raum */
   const sizes = out.map((r) => r.sqm).filter(Boolean).sort((a, b) => a - b);
   const sqmMid = sizes.length ? sizes[Math.floor((sizes.length - 1) / 2)] : null;
-  return { floors: groups, rooms: groups.flatMap((g) => g.rooms), outlines, hasPlan: out.some((r) => r.shape), hasArea: sizes.length > 0, sqmMid };
+  return { floors: groups, rooms: groups.flatMap((g) => g.rooms), outlines, hasPlan: out.some((r) => r.shape), hasArea: sizes.length > 0, sqmMid, outdoor, outdoorTemp };
 }
 
 const STYLE = `
@@ -272,6 +327,16 @@ const STYLE = `
   .cr { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
   .hum { display: inline-flex; align-items: center; gap: 1px; font-size: 0.8rem; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .tile .hum ha-icon { --mdc-icon-size: 14px; opacity: 0.7; }
+  .hum.dry, .row .v.dry, .air.dry, .advice.dry ha-icon { color: ${DRY}; }
+  .hum.wet, .row .v.wet, .air.wet, .advice.wet ha-icon { color: ${COLD}; }
+  .hum.mould, .row .v.mould, .air.mould, .advice.mould ha-icon { color: ${WARM}; }
+  .tile .hum.dry ha-icon, .tile .hum.wet ha-icon, .tile .hum.mould ha-icon { opacity: 1; }
+  .air { border: none; background: none; font: inherit; font-size: 0.9rem; padding: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; --mdc-icon-size: 18px; white-space: nowrap; }
+  .advice { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 2px; padding: 10px 12px; border-radius: 10px; background: var(--secondary-background-color); font-size: 0.9rem; line-height: 1.4; --mdc-icon-size: 20px; }
+  .advice ha-icon { flex: none; margin-top: 1px; }
+  .pr tspan.dry { fill: ${DRY}; }
+  .pr tspan.wet { fill: ${COLD}; }
+  .pr tspan.mould { fill: ${WARM}; }
   .cur small { font-size: 0.85rem; font-weight: 400; color: var(--secondary-text-color); margin-left: 3px; }
   .tile.offm .cur { opacity: 0.6; }
   .tile .sub { display: flex; justify-content: space-between; gap: 8px; margin-top: auto; font-size: 0.8rem; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -352,6 +417,7 @@ class RaumwaermeCard extends HTMLElement {
     for (const k of ["label", "ignore", "areas", "header", "room_order", "floor_order"]) this._config[k] = list(this._config[k]);
     this._config.rooms = this._config.rooms || {};
     this._config.tolerance = num(this._config.tolerance) ?? 1;
+    this._hh = null;
     this._model = null;
     this._sig = "";
     this._hist = {};
@@ -445,6 +511,79 @@ class RaumwaermeCard extends HTMLElement {
     const v = c ? num(c.attributes.current_humidity) : null;
     if (v != null) return { v, id: r.climate };
     return r.humidity ? own(r.humidity) : null;
+  }
+
+  /* Außenluft: Wetter-Entität oder Feuchtefühler mit Temperatur, Temperatur in °C */
+  _outdoor() {
+    const m = this._model;
+    const s = m && this._state(m.outdoor);
+    if (!s) return null;
+    if (m.outdoor.startsWith("weather.")) {
+      const a = s.attributes, rh = num(a.humidity);
+      return rh == null ? null : { id: m.outdoor, rh, t: toC(num(a.temperature), a.temperature_unit || this._unit) };
+    }
+    const rh = num(s.state), ts = this._state(m.outdoorTemp);
+    return rh == null ? null : { id: m.outdoor, rh, t: ts ? toC(num(ts.state), ts.attributes.unit_of_measurement || this._unit) : null };
+  }
+
+  /* Feuchte der letzten halben Stunde: ein kurzer Ausschlag (Dusche, Kochen) löst nichts aus */
+  _humHistory(m) {
+    const c = this._hh;
+    if (c && (c.loading || Date.now() - c.t < 300000)) return;
+    if (this._config.humidity_advice === false || !this._hass.callWS) return;
+    const ids = [...new Set(m.rooms.map((r) => this._hum(r)).filter(Boolean).map((x) => x.id))];
+    if (!ids.length) return;
+    const end = new Date(), start = new Date(end.getTime() - 1800000);
+    const entry = (this._hh = { t: Date.now(), loading: true, data: c && c.data });
+    this._hass.callWS({
+      type: "history/history_during_period",
+      start_time: start.toISOString(), end_time: end.toISOString(),
+      entity_ids: ids, minimal_response: false, no_attributes: !ids.some((id) => id.startsWith("climate.")), significant_changes_only: false,
+    }).then((res) => {
+      const data = {};
+      for (const id of ids) data[id] = ((res || {})[id] || []).map((e) => (id.startsWith("climate.") ? num(e.a && e.a.current_humidity) : num(e.s))).filter((v) => v != null);
+      Object.assign(entry, { data, loading: false });
+      this._redraw();
+    }).catch(() => Object.assign(entry, { loading: false }));
+  }
+
+  /* Bewertung der Raumluft: Stufe, Taupunkt, Feuchte an kalter Wand, Frischluft auf Raumtemperatur */
+  _air(r) {
+    const c = this._config;
+    if (c.humidity_advice === false) return null;
+    const hum = this._hum(r), cur = this._cur(r);
+    if (!hum) return null;
+    const res = { v: hum.v, id: hum.id, level: "", dew: null, wall: null, fresh: null, out: this._outdoor() };
+    const seen = (this._hh && this._hh.data && this._hh.data[hum.id]) || [];
+    const lo = Math.min(hum.v, ...seen), hi = Math.max(hum.v, ...seen);
+    const low = num(c.humidity_low) ?? 35, high = num(c.humidity_high) ?? 60;
+    const tc = toC(cur, this._unit), out = res.out;
+    if (tc != null) {
+      res.dew = dewPoint(tc, hum.v);
+      /* kalte Wand: Oberflächentemperatur über den Temperaturfaktor (DIN 4108-2 fordert mindestens 0,7) */
+      if (out && out.t != null && out.t < tc) res.wall = rhAt(absHum(tc, lo), out.t + (num(c.wall_factor) ?? 0.8) * (tc - out.t));
+      if (out && out.t != null) res.fresh = rhAt(absHum(out.t, out.rh), tc);
+    }
+    if (res.wall != null ? res.wall >= 80 : lo >= 70) res.level = "mould";
+    else if (lo > high) res.level = "wet";
+    else if (hi < low) res.level = "dry";
+    return res;
+  }
+
+  /* Empfehlung in Worten */
+  _advice(a) {
+    const t = this._t, fr = a.fresh != null ? this._fmt(a.fresh, 0) : null;
+    if (a.level === "dry") {
+      if (fr == null) return `${t.say_dry} ${t.dry_plain}`;
+      return `${t.say_dry} ${fill(a.fresh < a.v - 3 ? t.dry_bad : a.fresh > a.v + 5 ? t.dry_good : t.dry_plain, { fresh: fr })}`;
+    }
+    if (a.level !== "wet" && a.level !== "mould") return "";
+    const say = a.level === "wet" ? t.say_wet : a.wall != null ? fill(t.say_mould, { wall: this._fmt(Math.min(a.wall, 100), 0) }) : t.say_mould_plain;
+    return `${say} ${fr == null ? t.vent_plain : fill(this._ventGood(a) ? t.vent_good : t.vent_poor, { fresh: fr })}`;
+  }
+
+  _ventGood(a) {
+    return a.fresh == null || a.fresh < a.v - 5;
   }
 
   /* Wunsch: der Wert, den man verstellt – eigener Regler oder das Thermostat selbst */
@@ -696,6 +835,8 @@ class RaumwaermeCard extends HTMLElement {
     const h = this._hass;
     const parts = [langOf(h), this._sel, this._hours, this._wide ? 1 : 0, this._view, this._viewOf(m) === "area" ? this._wstep : 0];
     const ids = new Set(this._config.header.map(eid));
+    [m.outdoor, m.outdoorTemp].forEach((id) => id && ids.add(id));
+    if (this._hh) parts.push("hh", this._hh.t, this._hh.loading ? 1 : 0);
     for (const r of m.rooms) {
       [r.climate, r.setpoint, ...r.sensors, r.humidity, r.valve, r.duty, ...r.extras].forEach((id) => id && ids.add(id));
       const p = this._pending[r.id];
@@ -705,7 +846,7 @@ class RaumwaermeCard extends HTMLElement {
       const s = h.states[id];
       if (!s) continue;
       const a = s.attributes;
-      parts.push(id, s.state, a.current_temperature, a.temperature, a.hvac_action, a.current_humidity);
+      parts.push(id, s.state, a.current_temperature, a.temperature, a.hvac_action, a.current_humidity, a.humidity);
     }
     const sel = m.rooms.find((r) => r.id === this._sel);
     const hist = sel && this._hist[sel.id + "|" + this._hours];
@@ -746,6 +887,7 @@ class RaumwaermeCard extends HTMLElement {
       const p = this._pending[r.id];
       if (p && p.drop && this._stateWish(r) === p.value) { clearTimeout(p.drop); delete this._pending[r.id]; }
     }
+    this._humHistory(m);
     const sig = this._signature(m);
     if (sig === this._sig) return;
     this._sig = sig;
@@ -765,6 +907,16 @@ class RaumwaermeCard extends HTMLElement {
     const count = on.length ? fill(t.count, { on: on.length, all: heatable.length }) : t.none_heating;
     let head = `<div class="head"><div class="count ${on.length ? "on" : ""}"><ha-icon icon="mdi:heating-coil"></ha-icon>${esc(c.title ? c.title + " · " : "")}${esc(count)}</div>`
       + `<div class="where">${worst ? esc(fill(t.coldest, { name: worst.r.name, k: this._fmt(-worst.d) })) : ""}</div>`;
+    /* Raumluft: zu feucht zuerst, dann zu trocken */
+    const airs = m.rooms.map((r) => ({ r, a: this._air(r) })).filter((x) => x.a && x.a.level);
+    const names = (xs) => xs.slice(0, 3).map((x) => x.r.name).join(", ") + (xs.length > 3 ? ` +${xs.length - 3}` : "");
+    const wet = airs.filter((x) => x.a.level !== "dry"), dry = airs.filter((x) => x.a.level === "dry");
+    if (wet.length) {
+      const cls = wet.some((x) => x.a.level === "mould") ? "mould" : "wet";
+      const txt = fill(wet.every((x) => this._ventGood(x.a)) ? t.head_vent : t.head_wet, { names: names(wet) });
+      head += `<button class="air ${cls}" data-room="${esc(wet[0].r.id)}"><ha-icon icon="mdi:${cls === "mould" ? "water-alert" : "window-open-variant"}"></ha-icon>${esc(txt)}</button>`;
+    }
+    if (dry.length) head += `<button class="air dry" data-room="${esc(dry[0].r.id)}"><ha-icon icon="mdi:water-off-outline"></ha-icon>${esc(fill(t.head_dry, { names: names(dry) }))}</button>`;
     for (const e of c.header) {
       const id = eid(e);
       if (!this._hass.states[id]) continue;
@@ -875,7 +1027,7 @@ class RaumwaermeCard extends HTMLElement {
     const poly = (p) => `<polygon points="${p.map((q) => f(q[0]) + "," + f(q[1])).join(" ")}" stroke-width="${f(u * 1.3)}"/>`;
     /* Schrift so groß, wie der Raum es hergibt */
     const fit = (p) => { const r = boxOf(p); return Math.max(0.6, Math.min(1.25, (r.x1 - r.x0) / (21 * u), (r.y1 - r.y0) / (17 * u))); };
-    const text = (cls, x, y, size, s) => `<text class="${cls}" x="${f(x)}" y="${f(y)}" font-size="${f(size)}">${esc(s)}</text>`;
+    const text = (cls, x, y, size, s, raw) => `<text class="${cls}" x="${f(x)}" y="${f(y)}" font-size="${f(size)}">${raw || esc(s)}</text>`;
     /* Anteil „Ventil offen“ als schmaler Balken unter der Schrift */
     const bar = (r, cx, y, k) => {
       const d = r.duty && this._state(r.duty) ? num(this._state(r.duty).state) : null;
@@ -899,11 +1051,14 @@ class RaumwaermeCard extends HTMLElement {
       const hum = na ? null : this._hum(r);
       const hs = hum ? `${this._fmt(hum.v, 0)} %` : "";
       const sub = na ? t.unavailable : [off ? t.off : tar == null ? "" : `${t.target} ${this._fmt(tar)}°`, hs].filter(Boolean).join(" · ");
+      const air = hum ? this._air(r) : null;
+      /* Feuchte in der Farbe ihrer Stufe */
+      const raw = air && air.level && sub.endsWith(hs) ? esc(sub.slice(0, sub.length - hs.length)) + `<tspan class="${air.level}">${esc(hs)}</tspan>` : "";
       const cls = ["pr", heat ? "heat" : "", na ? "na" : "", this._sel === r.id ? "sel" : ""].filter(Boolean).join(" ");
       svg += `<g class="${cls}" data-room="${esc(r.id)}"><title>${esc(r.name)}</title>${poly(r.shape)}`
         + text("pn", cx, cy - 3.9 * u * k, 3 * u * k, r.name)
         + text("pt " + dc, cx, cy + 1.7 * u * k, 5.4 * u * k, `${this._fmt(cur)}°`)
-        + (sub ? text("ps", cx, cy + 5.4 * u * k, (hs && sub !== hs ? 2.35 : 2.8) * u * k, sub) : "") + bar(r, cx, cy + 7 * u * k, k) + `</g>`;
+        + (sub ? text("ps", cx, cy + 5.4 * u * k, (hs && sub !== hs ? 2.35 : 2.8) * u * k, sub, raw) : "") + bar(r, cx, cy + 7 * u * k, k) + `</g>`;
     }
     return `<svg class="plan" viewBox="${f(b.x0 - pad)} ${f(b.y0 - pad)} ${f(w + 2 * pad)} ${f(h + 2 * pad)}">${svg}${names}</svg>`;
   }
@@ -922,10 +1077,12 @@ class RaumwaermeCard extends HTMLElement {
     else sub = `<span>${esc(t.target)} ${esc(this._fmt(tar))}°</span>` + (dc ? `<span class="dv ${dc}">${d > 0 ? "+" : "−"}${esc(this._fmt(Math.abs(d)))} K</span>` : "");
     const duty = r.duty && this._state(r.duty) ? num(this._state(r.duty).state) : null;
     const hum = na ? null : this._hum(r);
+    const air = hum ? this._air(r) : null, lv = (air && air.level) || "";
+    const hicon = lv === "mould" ? "water-alert" : lv === "dry" ? "water-off-outline" : "water-percent";
     const icon = heat ? "mdi:fire" : off ? "mdi:power" : r.climate ? "mdi:thermometer" : "mdi:thermometer-lines";
     return `<div class="${cls}" data-room="${esc(r.id)}" title="${esc(r.name)}"${style ? ` style="${style}"` : ""}>`
       + `<div class="top"><span class="name">${esc(r.name)}</span><ha-icon icon="${icon}"></ha-icon></div>`
-      + `<div class="cr"><div class="cur">${esc(this._fmt(cur))}<small>${esc(this._unit)}</small></div>${hum ? `<span class="hum"><ha-icon icon="mdi:water-percent"></ha-icon>${esc(this._fmt(hum.v, 0))} %</span>` : ""}</div>`
+      + `<div class="cr"><div class="cur">${esc(this._fmt(cur))}<small>${esc(this._unit)}</small></div>${hum ? `<span class="hum ${lv}"><ha-icon icon="mdi:${hicon}"></ha-icon>${esc(this._fmt(hum.v, 0))} %</span>` : ""}</div>`
       + `<div class="sub">${sub}</div>`
       + (duty != null ? `<div class="dutybar"><i style="width:${Math.max(0, Math.min(100, duty)).toFixed(0)}%"></i></div>` : "")
       + `</div>`;
@@ -953,7 +1110,16 @@ class RaumwaermeCard extends HTMLElement {
     const more = (r.climate ? r.sensors : r.sensors.slice(1)).filter((id) => this._hass.states[id]);
     for (const id of more) h += row(more.length > 1 ? this._name(id) : t.sensor, this._show(id), id);
     const hum = this._hum(r);
-    if (hum) h += row(t.humidity, `${this._fmt(hum.v, 0)} %`, hum.id);
+    const air = hum ? this._air(r) : null;
+    if (hum && !air) h += row(t.humidity, `${this._fmt(hum.v, 0)} %`, hum.id);
+    if (air) {
+      const lv = air.level || "ok";
+      h += `<div class="row" data-info="${esc(hum.id)}"><div class="k">${esc(t.humidity)}</div><div class="v ${air.level}">${esc(this._fmt(hum.v, 0))} % · ${esc(t["lv_" + lv])}</div></div>`;
+      if (air.dew != null) h += row(t.dew, `${this._fmt(isF(this._unit) ? (air.dew * 9) / 5 + 32 : air.dew)}°`);
+      if (air.out && air.level) h += row(t.outdoor, (air.out.t != null ? `${this._fmt(isF(this._unit) ? (air.out.t * 9) / 5 + 32 : air.out.t)}° · ` : "") + `${this._fmt(air.out.rh, 0)} %`, air.out.id);
+      const say = this._advice(air);
+      if (say) h += `<div class="advice ${air.level}"><ha-icon icon="mdi:${air.level === "dry" ? "water-off-outline" : air.level === "mould" ? "water-alert" : "window-open-variant"}"></ha-icon><div>${esc(say)}</div></div>`;
+    }
     if (r.valve && this._hass.states[r.valve]) {
       const o = this._open(r.valve);
       h += row(t.valve, o == null ? t.unavailable : o ? t.valve_open : t.valve_closed, r.valve);
@@ -1018,6 +1184,11 @@ const SCHEMA = [
   { name: "areas", selector: { area: { multiple: true } } },
   { name: "header", selector: { entity: { multiple: true } } },
   { name: "tolerance", selector: { number: { min: 0.1, max: 5, step: 0.1, mode: "box" } } },
+  { name: "humidity_advice", selector: { boolean: {} } },
+  { name: "outdoor", selector: { entity: { filter: [{ domain: "weather" }, { domain: "sensor", device_class: "humidity" }] } } },
+  { name: "outdoor_temperature", selector: { entity: { filter: [{ domain: "sensor", device_class: "temperature" }] } } },
+  { name: "humidity_low", selector: { number: { min: 10, max: 60, step: 1, mode: "box", unit_of_measurement: "%" } } },
+  { name: "humidity_high", selector: { number: { min: 40, max: 90, step: 1, mode: "box", unit_of_measurement: "%" } } },
   { name: "hours", selector: { select: { mode: "dropdown", options: [{ value: "24", label: "24 h" }, { value: "72", label: "3 d" }, { value: "168", label: "7 d" }] } } },
 ];
 const viewSchema = (t) => ({ name: "view", selector: { select: { mode: "dropdown", options: ["auto", "tiles", "area", "plan"].map((v) => ({ value: v, label: t["view_" + v] })) } } });
@@ -1155,6 +1326,7 @@ class RaumwaermeCardEditor extends HTMLElement {
       const data = {};
       for (const s of SCHEMA) data[s.name] = this._config[s.name] ?? DEFAULTS[s.name];
       for (const k of ["label", "ignore", "areas", "header"]) data[k] = list(data[k]);
+      for (const k of ["outdoor", "outdoor_temperature"]) if (typeof data[k] !== "string" || !data[k]) data[k] = undefined;
       data.header = data.header.map(eid);
       data.hours = String(data.hours);
       data.view = ["tiles", "area", "plan"].includes(this._config.view) ? this._config.view : "auto";

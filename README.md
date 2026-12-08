@@ -22,7 +22,7 @@ And because a room with underfloor heating answers hours late, the history is pa
 
 **One tile per room**
 
-- The measured temperature, and below it the target. If the room reports humidity, it is shown next to it.
+- The measured temperature, and below it the target. If the room reports humidity, it is shown next to it – in colour when it is too dry or too humid.
 - While the room is heating, the tile turns warm and shows a flame.
 - If the room deviates from its target by more than the tolerance, the tile gets a stripe on the left: blue for too cold, red for too warm, with the deviation in kelvin.
 - If a sensor for the share of “valve open” is set, a thin bar at the bottom shows how much the room has been heating over the last 24 hours.
@@ -72,6 +72,19 @@ Without any configuration the card takes every thermostat (`climate` entity) tha
 - **Humidity** comes from the thermostat, otherwise from a humidity sensor on the same device as the room sensor, otherwise from the first humidity sensor of the area.
 
 Thermostats that are not rooms – such as the heating circuits of a heat pump – can be left out in the editor. Rooms without a thermostat can be added; they only show the reading of the first temperature sensor in the area.
+
+## Humidity and airing out
+
+If a room reports humidity, the card rates it:
+
+- **dry** below 35 %, **humid** above 60 % (both adjustable), and **too humid** when there is a mould risk.
+- **Mould risk** is worked out for cold wall corners: from indoor and outdoor temperature the card estimates the surface temperature of the wall (temperature factor 0.8; DIN 4108-2 requires at least 0.7) and reports when the air there reaches 80 %. Without an outdoor temperature: above 70 % for a while.
+- **Does airing out help?** The card warms the outdoor air up to room temperature and shows the humidity the fresh air would have in the room. In winter that is almost always low – good against humid air, bad for a room that is already dry. On muggy summer days the card says that airing out does little.
+- **Short peaks do not count.** The rating uses the humidity of the last half hour: after a shower the bathroom only reports if it stays humid.
+
+The outdoor air comes from the first weather entity. An outdoor sensor of your own is better: set its humidity sensor; the card finds the temperature on the same device if it is named alike (`…_humidity` → `…_temperature`) or is the only temperature sensor there, otherwise set `outdoor_temperature`.
+
+The header lists the rooms that should be aired out and the ones that are too dry. The room details show dew point, outdoor air and a recommendation in words.
 
 ## Installation
 
@@ -159,6 +172,12 @@ The key under `rooms` is the ID of the area (found under **Settings → Areas**;
 | `room_order` | `[]` | Order of the rooms; otherwise by name |
 | `rooms` | `{}` | Options per room, see below |
 | `outlines` | `[]` | Shapes in the floor plan that are not heated rooms, see below |
+| `humidity_advice` | `true` | Rate the humidity and give advice |
+| `outdoor` | first weather entity | Outdoor air: a `weather` entity or a humidity sensor; `false` turns the comparison off |
+| `outdoor_temperature` | – | Outdoor temperature, if the humidity sensor has none of its own |
+| `humidity_low` | `35` | Below this value in % a room counts as dry |
+| `humidity_high` | `60` | Above this value in % a room counts as humid |
+| `wall_factor` | `0.8` | Temperature factor of the coldest wall spot for the mould risk (YAML only); lower = more cautious |
 
 ### Per room
 
@@ -205,6 +224,7 @@ outlines:
 - The share of “heating” in the history is calculated from the recorded history of the thermostat or valve. By default Home Assistant keeps this for ten days.
 - The bar “valve open, 24 h” needs a sensor of its own, for example from the *History Stats* integration. The card does not calculate it.
 - In the view by size the tiles are not to scale but damped, and small rooms are raised to a readable minimum size.
+- The humidity advice is a rule of thumb. How cold a corner really gets depends on insulation and furniture; in old buildings with thermal bridges a lower `wall_factor` is worth it.
 - The remembered view applies per browser. If `view` is changed in the card, the new default applies again.
 
 ## Notes

@@ -22,7 +22,7 @@ Und weil ein Raum mit Fußbodenheizung erst Stunden später antwortet, gehört d
 
 **Je Raum eine Kachel**
 
-- Die gemessene Temperatur, darunter das Soll. Liefert der Raum eine Luftfeuchte, steht sie daneben.
+- Die gemessene Temperatur, darunter das Soll. Liefert der Raum eine Luftfeuchte, steht sie daneben – farbig, wenn sie zu trocken oder zu feucht ist.
 - Heizt der Raum, färbt sich die Kachel warm und zeigt eine Flamme.
 - Weicht der Raum mehr als die eingestellte Toleranz vom Soll ab, bekommt die Kachel links einen Streifen: blau für zu kalt, rot für zu warm, dazu die Abweichung in Kelvin.
 - Ist ein Sensor für den Anteil „Ventil offen“ eingetragen, zeigt ein schmaler Balken am unteren Rand, wie viel der Raum in den letzten 24 Stunden geheizt hat.
@@ -72,6 +72,19 @@ Ohne jede Einstellung nimmt die Karte jedes Thermostat (`climate`-Entität), das
 - **Die Luftfeuchte** kommt vom Thermostat, sonst von einem Feuchtefühler am selben Gerät wie der Raumfühler, sonst vom ersten Feuchtefühler des Bereichs.
 
 Thermostate, die keine Räume sind – etwa die Heizkreise einer Wärmepumpe –, lassen sich im Dialog weglassen. Räume ohne Thermostat lassen sich dazunehmen; sie zeigen dann nur den Messwert des ersten Temperaturfühlers im Bereich.
+
+## Luftfeuchte und Lüften
+
+Hat ein Raum eine Luftfeuchte, bewertet die Karte sie:
+
+- **trocken** unter 35 %, **feucht** über 60 % (beides einstellbar), dazu **zu feucht** bei Schimmelgefahr.
+- **Schimmelgefahr** rechnet die Karte für kalte Wandecken: Aus Innen- und Außentemperatur schätzt sie die Oberflächentemperatur der Wand (Temperaturfaktor 0,8; DIN 4108-2 verlangt mindestens 0,7) und meldet, wenn die Luft dort 80 % erreicht. Ohne Außentemperatur gilt: dauerhaft über 70 %.
+- **Lohnt sich Lüften?** Die Karte rechnet die Außenluft auf Raumtemperatur um und zeigt, welche Feuchte die Frischluft im Raum hätte. Im Winter ist das fast immer wenig – gut gegen feuchte Luft, schlecht für einen ohnehin trockenen Raum. An schwülen Sommertagen sagt die Karte, dass Lüften kaum etwas bringt.
+- **Kurze Ausschläge zählen nicht.** Bewertet wird die Feuchte der letzten halben Stunde: Nach dem Duschen meldet das Bad erst, wenn es feucht bleibt.
+
+Die Außenluft kommt von der ersten Wetter-Entität. Besser ist ein eigener Außenfühler: Dann den Feuchtefühler eintragen; die Temperatur findet die Karte am selben Gerät, wenn sie gleich benannt ist (`…_humidity` → `…_temperature`) oder es dort nur einen Temperaturfühler gibt, sonst `outdoor_temperature` angeben.
+
+In der Kopfzeile stehen die Räume, die gelüftet werden sollten, und die zu trockenen. In den Einzelheiten stehen Taupunkt, Außenluft und eine Empfehlung in Worten.
 
 ## Einbau
 
@@ -159,6 +172,12 @@ Der Schlüssel unter `rooms` ist die Kennung des Bereichs (zu finden unter **Ein
 | `room_order` | `[]` | Reihenfolge der Räume; sonst nach Name |
 | `rooms` | `{}` | Einstellungen je Raum, siehe unten |
 | `outlines` | `[]` | Flächen im Grundriss, die kein beheizter Raum sind, siehe unten |
+| `humidity_advice` | `true` | Luftfeuchte bewerten und Empfehlungen geben |
+| `outdoor` | erste Wetter-Entität | Außenluft: `weather`-Entität oder Feuchtefühler; `false` schaltet den Vergleich ab |
+| `outdoor_temperature` | – | Außentemperatur, wenn der Feuchtefühler keine eigene hat |
+| `humidity_low` | `35` | Unter diesem Wert in % gilt ein Raum als trocken |
+| `humidity_high` | `60` | Über diesem Wert in % gilt ein Raum als feucht |
+| `wall_factor` | `0.8` | Temperaturfaktor der kältesten Wandstelle für die Schimmelgefahr (nur YAML); kleiner = vorsichtiger |
 
 ### Je Raum
 
@@ -205,6 +224,7 @@ outlines:
 - Der Anteil „heizt“ im Verlauf wird aus dem aufgezeichneten Verlauf des Thermostats oder Ventils gerechnet. Home Assistant bewahrt diesen in der Vorgabe zehn Tage auf.
 - Der Balken „Ventil offen, 24 h“ braucht einen eigenen Sensor, zum Beispiel aus der Integration *History Stats*. Die Karte rechnet ihn nicht selbst.
 - In der Ansicht nach Größe sind die Kacheln nicht maßstäblich, sondern gedämpft, und kleine Räume werden auf eine lesbare Mindestgröße gehoben.
+- Die Feuchte-Empfehlung ist eine Faustregel. Wie kalt eine Ecke wirklich wird, hängt von Dämmung und Möbeln ab; bei Altbauten mit Wärmebrücken lohnt ein kleinerer `wall_factor`.
 - Die gemerkte Ansicht gilt je Browser. Wird `view` in der Karte geändert, gilt wieder die neue Vorgabe.
 
 ## Hinweise

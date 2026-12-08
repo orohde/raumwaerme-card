@@ -45,6 +45,10 @@
     "close": '<path d="m6 6 12 12M18 6 6 18"/>',
     "view-grid": '<rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/>',
     "view-quilt": '<rect x="4" y="4" width="10" height="7"/><rect x="16" y="4" width="4" height="7"/><rect x="4" y="13" width="5" height="7"/><rect x="11" y="13" width="9" height="7"/>',
+    "water-percent": '<path d="M12 3s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11z"/>',
+    "water-alert": '<path d="M10 3s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11zM20 8v5M20 16v.5"/>',
+    "water-off-outline": '<path d="M12 3s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11zM4 4l16 16"/>',
+    "window-open-variant": '<path d="M4 4h16v16H4zM12 4v16M4 12h8"/>',
     "floor-plan": '<path d="M4 4h16v16H4zM4 11h7M11 4v9M15 20v-6h5"/>',
   };
   customElements.define("ha-icon", class extends HTMLElement {
@@ -94,6 +98,8 @@
   sensor("sensor.wc_decke", "wc", 17.6, EN ? "Guest WC ceiling" : "Decke Gäste-WC", "°C", "temperature");
   sensor("sensor.wohnen_feuchte", "wohnen", 41, EN ? "Living room humidity" : "Feuchte Wohnzimmer", "%", "humidity");
   sensor("sensor.kueche_feuchte", "kueche", 47, EN ? "Kitchen humidity" : "Feuchte Küche", "%", "humidity");
+  sensor("sensor.kind_feuchte", "kind", 31, EN ? "Kid's room humidity" : "Feuchte Kinderzimmer", "%", "humidity");
+  states["weather.forecast_home"] = { entity_id: "weather.forecast_home", state: "cloudy", attributes: { friendly_name: EN ? "Home" : "Zuhause", temperature: 2.4, temperature_unit: "°C", humidity: 88 } };
   sensor("sensor.wc_ventil_24h", null, 88, EN ? "Valve guest WC 24 h" : "Ventil Gäste-WC 24 h", "%");
   sensor("sensor.buero_ventil_24h", null, 41, EN ? "Valve office 24 h" : "Ventil Büro 24 h", "%");
   sensor("sensor.bad_ventil_24h", null, 67, EN ? "Valve bathroom 24 h" : "Ventil Bad 24 h", "%");
